@@ -48,8 +48,14 @@ def _get_fan_speed_value(speed: FanSpeed, model: str | None) -> int:
     return _FAN_SPEED_VALUES[model][speed]
 
 
-def _parse_fan_speed(value: int, model: str = "BSK-Zephyr-V2.0") -> FanSpeed | None:
-    return _FAN_SPEED_VALUES_REVERSE[model][value]
+def _parse_fan_speed(value: int, model: str = "BSK-Zephyr-V2.0") -> FanSpeed:
+    speeds = _FAN_SPEED_VALUES_REVERSE[model]
+    if value in speeds:
+        return speeds[value]
+    # The API can report speeds outside the table, e.g. 0 while the unit restarts.
+    # Use the closest known speed rather than failing the whole request.
+    closest = min(speeds, key=lambda known: abs(known - int(value or 0)))
+    return speeds[closest]
 
 
 class Zephyr(BaseModel):
@@ -189,10 +195,9 @@ class BSKZephyrClient:
             )
 
             device_data = await resp.json()
-            speed_value = device_data["fanSpeed"]
-            device_data["fanSpeed"] = _FAN_SPEED_VALUES_REVERSE[
-                device_data["deviceModel"]
-            ][speed_value]
+            device_data["fanSpeed"] = _parse_fan_speed(
+                device_data["fanSpeed"], device_data["deviceModel"]
+            )
 
             return Zephyr(**device_data)
         except ClientResponseError as err:
